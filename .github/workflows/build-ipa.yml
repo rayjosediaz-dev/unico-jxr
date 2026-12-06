@@ -1,0 +1,67 @@
+name: Panther iOS - IPA sin firmar
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Verificar estructura del proyecto
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Directorio: $PWD"
+          ls -la
+          test -f "ThreeOneOSFive.xcodeproj/project.pbxproj" || {
+            echo "ERROR: No se encontró ThreeOneOSFive.xcodeproj en la raíz del repositorio."
+            echo "Sube el CONTENIDO del ZIP, no el ZIP como un archivo dentro del repositorio."
+            exit 1
+          }
+          xcodebuild -version
+          xcodebuild -list -project "ThreeOneOSFive.xcodeproj"
+
+      - name: Compilar para iOS (sin firma)
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "ThreeOneOSFive.xcodeproj" \
+            -scheme "3105" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Crear IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [[ -z "$APP" ]]; then
+            echo "ERROR: Xcode terminó sin generar el archivo .app esperado."
+            exit 1
+          fi
+          rm -rf Payload Panther-iOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          /usr/bin/zip -qry Panther-iOS-unsigned.ipa Payload
+          test -s Panther-iOS-unsigned.ipa
+
+      - name: Subir IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Panther-iOS-unsigned
+          path: Panther-iOS-unsigned.ipa
+          if-no-files-found: error
